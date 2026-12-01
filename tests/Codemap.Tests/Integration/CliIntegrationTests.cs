@@ -312,6 +312,7 @@ public sealed class CliIntegrationTests
             CreateNoWindow = true
         };
         startInfo.ArgumentList.Add(assemblyPath);
+        startInfo.ArgumentList.Add("--no-copy-to-clipboard");
         foreach (var argument in arguments)
         {
             startInfo.ArgumentList.Add(argument);
@@ -337,6 +338,7 @@ public sealed class CliIntegrationTests
             WorkingDirectory = workingDirectory
         };
         startInfo.ArgumentList.Add(assemblyPath);
+        startInfo.ArgumentList.Add("--no-copy-to-clipboard");
         foreach (var argument in arguments)
         {
             startInfo.ArgumentList.Add(argument);
@@ -361,6 +363,7 @@ public sealed class CliIntegrationTests
             WorkingDirectory = workingDirectory
         };
         startInfo.ArgumentList.Add(assemblyPath);
+        startInfo.ArgumentList.Add("--no-copy-to-clipboard");
         foreach (var argument in arguments)
         {
             startInfo.ArgumentList.Add(argument);
