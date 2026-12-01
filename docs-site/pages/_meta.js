@@ -1,10 +1,11 @@
 export default {
   index: {
-    title: 'Introduction',
+    title: 'Guide',
     type: 'page'
   },
   guide: {
     title: 'Guide',
-    type: 'page'
+    type: 'page',
+    display: 'hidden'
   }
 }

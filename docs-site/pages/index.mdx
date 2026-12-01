@@ -1,19 +1,36 @@
-# codemap
+# Installation
 
-codemap packages a source repository into a single file that AI tools can read. It discovers files, applies filters, optionally transforms content, and renders the result as Markdown, XML, JSON, or plain text.
+codemap targets .NET 10. Install the SDK, then install the tool.
 
-## What it does
+## Install as a global tool
 
-- Packs a repository into one output file, stdout, or the clipboard.
-- Filters files with include and exclude glob patterns and respects ignore rules.
-- Adds a file summary, top files by token count, and a directory tree.
-- Removes comments and empty lines, adds line numbers, and truncates base64 data.
-- Prepends a custom instruction file and header text.
-- Loads named or explicit skills to add task-specific context.
-- Runs as a Model Context Protocol (MCP) server.
+```bash
+dotnet tool install --global Codemap.Cli
+```
 
-## Start here
+Update an existing install:
 
-- [Installation](/guide/installation/) to install the CLI.
-- [Usage](/guide/usage/) for the first pack.
-- [Command reference](/guide/command-reference/) for every option.
+```bash
+dotnet tool update --global Codemap.Cli
+```
+
+## Build from source
+
+```bash
+git clone https://github.com/meysamhadeli/codemap.git
+cd codemap
+dotnet build Codemap.slnx
+```
+
+Run the built CLI from the target repository directory:
+
+```bash
+dotnet run --project src/Codemap.Cli -- --format markdown --output codemap-output.md
+```
+
+## Verify
+
+```bash
+codemap --version
+codemap --help
+```
