@@ -24,7 +24,7 @@ Do not add generated build output to source control.
 
 ## Build and Run
 
-Build with `dotnet build Codemap.slnx`. Test with `dotnet test --solution Codemap.slnx`. Run the installed CLI from the target repository directory with `codemap --format markdown --output codemap-output.md`.
+Build with `dotnet build Codemap.slnx`. Test with `dotnet test --solution Codemap.slnx`. Run the installed CLI from the target repository directory with `codemap --format markdown --output codemap-output.md`. Start the MCP server with `codemap mcp`.
 
 ## Testing
 
@@ -71,7 +71,7 @@ GitHub Actions workflows build and test `Codemap.slnx` on pull requests and push
 
 ## Documentation Status
 
-User-facing usage is documented in `README.md`; pipeline boundaries are documented in `docs/how-it-works.md`.
+User-facing usage is documented in `README.md`; pipeline boundaries are documented in `docs/how-it-works.md`. The documentation site lives in `docs-site/` (Nextra) and is deployed to GitHub Pages by `.github/workflows/docs.yml`.
 
 ## Common Pitfalls
 

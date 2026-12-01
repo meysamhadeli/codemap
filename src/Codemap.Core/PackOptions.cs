@@ -36,6 +36,11 @@ public sealed record PackOptions
     public bool IncludeGitLogs { get; init; }
     public int GitLogCount { get; init; } = 20;
     public int? SplitOutputBytes { get; init; }
+    public bool UsePatch { get; init; }
+    public string? InstructionPath { get; init; }
+    public string? HeaderText { get; init; }
+    public bool TruncateBase64 { get; init; }
+    public int TopFileCount { get; init; } = 5;
 }
 
 public sealed record PackedFile(string RelativePath, string Content, int CharacterCount, int LineCount, int TokenCount = 0);
@@ -47,7 +52,8 @@ public sealed record PackResult(
     int EstimatedTokenCount,
     string? GitDiffs = null,
     string? GitLogs = null,
-    IReadOnlyList<string>? ExcludedFiles = null)
+    IReadOnlyList<string>? ExcludedFiles = null,
+    IReadOnlyList<string>? EmptyDirectories = null)
 {
     public int TokenCount => EstimatedTokenCount;
 }

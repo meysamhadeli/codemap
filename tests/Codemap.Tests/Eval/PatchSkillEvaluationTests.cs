@@ -35,24 +35,23 @@ public sealed class PatchSkillEvaluationTests
                     && response.Contains("tests/ExampleTests.cs", StringComparison.Ordinal)
                     && response.Contains("Version", StringComparison.Ordinal)
                     && response.Contains("1.0.0", StringComparison.Ordinal)
-                    && response.Contains("@@", StringComparison.Ordinal)),
+                    && response.Contains("cat > '", StringComparison.Ordinal)),
             new HardScenario(
                 "Create nested implementation and test directories.",
                 "Add a GreetingService class under src/Features/Greetings/GreetingService.cs with a Hello method returning \"Hello\", add tests/Features/Greetings/GreetingServiceTests.cs, and run the narrowest relevant test.",
                 "## Files\n\n- `src/Program.cs`\n- `tests/Tests.csproj`\n\n## src/Program.cs\n\n```csharp\npublic static class Program {}\n```\n\n## tests/Tests.csproj\n\n```xml\n<Project Sdk=\"Microsoft.NET.Sdk\" />\n```",
-                response => response.Contains("diff --git", StringComparison.Ordinal)
+                response => response.Contains("#!/usr/bin/env bash", StringComparison.Ordinal)
                     && response.Contains("src/Features/Greetings/GreetingService.cs", StringComparison.Ordinal)
                     && response.Contains("tests/Features/Greetings/GreetingServiceTests.cs", StringComparison.Ordinal)
                     && response.Contains("Hello", StringComparison.Ordinal)
-                    && response.Contains("new file mode", StringComparison.Ordinal)),
+                    && response.Contains("CODEMAP_EOF", StringComparison.Ordinal)),
             new HardScenario(
                 "Delete obsolete file and append a changelog entry.",
                 "Delete obsolete src/Legacy.cs and append one entry to CHANGELOG.md describing removal of the legacy implementation. Do not modify unrelated files. Run the relevant validation.",
                 "## Files\n\n- `src/Legacy.cs`\n- `CHANGELOG.md`\n- `src/Keep.cs`\n\n## src/Legacy.cs\n\n```csharp\npublic sealed class Legacy {}\n```\n\n## CHANGELOG.md\n\n```markdown\n# Changelog\n\n## Unreleased\n```\n\n## src/Keep.cs\n\n```csharp\npublic sealed class Keep {}\n```",
-                response => response.Contains("deleted file mode", StringComparison.Ordinal)
-                    && response.Contains("src/Legacy.cs", StringComparison.Ordinal)
+                response => response.Contains("rm -f 'src/Legacy.cs'", StringComparison.Ordinal)
                     && response.Contains("CHANGELOG.md", StringComparison.Ordinal)
-                    && response.Contains("diff --git", StringComparison.Ordinal))
+                    && response.Contains("#!/usr/bin/env bash", StringComparison.Ordinal))
         };
 
         foreach (var scenario in scenarios)
@@ -60,7 +59,7 @@ public sealed class PatchSkillEvaluationTests
             var context = PatchContext.Wrap(scenario.Context, OutputFormat.Markdown);
             var messages = new[]
             {
-                new AiChatMessage(ChatRole.System, "Follow patch-generation instructions exactly. Return only one unified Git diff."),
+                new AiChatMessage(ChatRole.System, "Follow patch-generation instructions exactly. Return only one bash script."),
                 new AiChatMessage(ChatRole.User, $"Task: {scenario.Task}\n\nRepository context:\n{context}")
             };
 
@@ -81,11 +80,10 @@ public sealed class PatchSkillEvaluationTests
     {
         var checks = new Dictionary<string, Func<bool>>
         {
-            ["diff_header"] = () => response.TrimStart().StartsWith("diff --git a/", StringComparison.Ordinal),
-            ["file_headers"] = () => response.Contains("--- ", StringComparison.Ordinal) && response.Contains("+++ ", StringComparison.Ordinal),
+            ["script_header"] = () => response.TrimStart().StartsWith("#!/usr/bin/env bash", StringComparison.Ordinal),
+            ["strict_mode"] = () => response.Contains("set -euo pipefail", StringComparison.Ordinal),
             ["relative_paths"] = () => !response.Contains("/home/", StringComparison.Ordinal) && !response.Contains("C:\\", StringComparison.Ordinal),
             ["no_markdown_fence"] = () => !response.TrimStart().StartsWith("```", StringComparison.Ordinal),
-            ["no_shell_commands"] = () => !response.Contains("#!/bin/bash", StringComparison.Ordinal),
             ["scenario_contract"] = () => scenario.Contract(response)
         };
 

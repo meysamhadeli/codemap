@@ -23,6 +23,10 @@ public sealed class PackConfiguration
     public bool? IncludeGitLogs { get; init; }
     public int? GitLogCount { get; init; }
     public int? SplitOutputBytes { get; init; }
+    public bool? UsePatch { get; init; }
+    public string? InstructionPath { get; init; }
+    public string? HeaderText { get; init; }
+    public bool? TruncateBase64 { get; init; }
 
     public static async Task<PackConfiguration> LoadAsync(string path, CancellationToken cancellationToken = default)
     {
@@ -53,7 +57,11 @@ public sealed class PackConfiguration
         IncludeGitDiffs = IncludeGitDiffs ?? defaults.IncludeGitDiffs,
         IncludeGitLogs = IncludeGitLogs ?? defaults.IncludeGitLogs,
         GitLogCount = GitLogCount ?? defaults.GitLogCount,
-        SplitOutputBytes = SplitOutputBytes ?? defaults.SplitOutputBytes
+        SplitOutputBytes = SplitOutputBytes ?? defaults.SplitOutputBytes,
+        UsePatch = UsePatch ?? defaults.UsePatch,
+        InstructionPath = InstructionPath ?? defaults.InstructionPath,
+        HeaderText = HeaderText ?? defaults.HeaderText,
+        TruncateBase64 = TruncateBase64 ?? defaults.TruncateBase64
     };
 }
 

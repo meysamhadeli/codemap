@@ -1,0 +1,17 @@
+# Security
+
+Packed output can contain secrets. Review the output before you share it.
+
+## Security check
+
+```bash
+codemap --security-check
+```
+
+When enabled, codemap scans the included files with Microsoft.CST.DevSkim and reports findings. Enable it in the configuration file with `enableSecurityCheck`.
+
+## Recommendations
+
+- Exclude secret and credential files with `--exclude`, for example `**/.env*,**/*.pem`.
+- Keep the output file out of version control.
+- Review the output before you upload it to an external tool.

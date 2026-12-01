@@ -60,6 +60,7 @@ public static class SkillContext
             roots.Add(Path.Combine(profile, ".agents", "skills"));
             roots.Add(Path.Combine(profile, ".agent", "skills"));
             roots.Add(Path.Combine(profile, ".claude", "skills"));
+            roots.Add(Path.Combine(profile, ".codemap", "skills"));
         }
 
         return roots;

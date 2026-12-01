@@ -10,6 +10,20 @@ public sealed class PackConfigurationTests
         var options = new PackOptions { RootDirectory = Path.GetTempPath() };
 
         options.OutputMode.ShouldBe(OutputMode.Clipboard);
+        options.UsePatch.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task LoadAsync_ReadsUsePatchFlag()
+    {
+        using var fixture = new TemporaryDirectory();
+        var path = Path.Combine(fixture.Path, "codemap.json");
+        await File.WriteAllTextAsync(path, "{\"usePatch\":true}");
+
+        var configuration = await PackConfiguration.LoadAsync(path);
+        var options = configuration.ApplyTo(new PackOptions { RootDirectory = fixture.Path });
+
+        options.UsePatch.ShouldBeTrue();
     }
 
     [Fact]

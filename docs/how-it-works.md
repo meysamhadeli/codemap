@@ -23,8 +23,8 @@ flowchart LR
 1. **Discover**: `CodePacker` finds files beneath the configured root in deterministic path order.
 2. **Filter**: include patterns, default exclusions, custom exclude patterns, `.gitignore`, and `.ignore` determine which paths remain. Include and exclude values can be literal files, literal or wildcard folders, or comma-separated glob patterns using `*`, `**`, and `?`; whitespace around comma-separated values is ignored.
 3. **Security**: DevSkim redacts every non-suppressed finding in place as `***`; security findings do not remove files from output.
-4. **Transform**: optional line numbers, comment removal, and empty-line removal modify content.
-5. **Render**: renderers produce XML, Markdown, plain text, or JSON.
+4. **Transform**: optional line numbers, comment removal, empty-line removal, and base64 truncation modify content.
+5. **Render**: renderers produce XML, Markdown, plain text, or JSON. The instruction file and header text are added first; top files and empty directories are added to the summary.
 6. **Report**: the result includes file count, character count, token counts, Git metadata, and security exclusions.
 
 Skills are an optional context stage. `--skills` / `-s` resolves names from project Skill directories before user-global directories or reads explicit `SKILL.md` paths. Skill content is treated as data, never executed, and is added to the selected output format after packing.
@@ -48,6 +48,6 @@ Configuration is loaded from one global file under the current user's profile: `
 - Remote input clones a repository into a temporary directory; watch mode reports changes so callers can rerun packing.
 - Selected Skills are read as text and included in the output without executing their instructions.
 
-The CLI maps command-line arguments to `PackOptions`; it does not own discovery or rendering. Future capabilities should follow the same boundary. Remote repository acquisition, Git metadata, DevSkim security analysis, external processors, split output, and watch mode can be added as independent services or pipeline stages with focused tests.
+The CLI maps command-line arguments to `PackOptions`; it does not own discovery or rendering. `codemap mcp` exposes the same pipeline over stdio as the `pack_codebase` tool. Future capabilities should follow the same boundary. Remote repository acquisition, Git metadata, DevSkim security analysis, external processors, split output, and watch mode can be added as independent services or pipeline stages with focused tests.
 
 Token counts use the `cl100k_base` encoding through `Microsoft.ML.Tokenizers`; counts are included per file and in output summaries.

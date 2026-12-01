@@ -6,7 +6,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ## Unreleased
 
+### Added
+
+- Creates the default global `codemap.json` on first run when it is missing.
+- Added `usePatch` (default `false`) to the global configuration. When `true`, plain `codemap` uses the Patch Skill and prints patch context to stdout.
+- Added `instructionPath` (`--instruction`) to prepend a custom instruction file to the output.
+- Added `headerText` (`--header-text`) to add header text at the top of the output.
+- Added `truncateBase64` (`--truncate-base64` / `--no-truncate-base64`) to replace long base64 runs.
+- Added top-file and empty-directory summaries to Markdown, XML, JSON, and plain output.
+- Added `codemap mcp`, a Model Context Protocol server over stdio exposing `pack_codebase`.
+- Added `~/.codemap/skills` as a user-global skill search root.
+
 ### Changed
+
+- Patch output is now a bash script (`.sh`) instead of a unified Git diff. `codemap -a` previews the script, requests one approval, and runs it with `bash` from the repository root.
+- Removed the `--patch` / `-p` flag. Patch mode is enabled only by `"usePatch": true` in the global configuration.
+- Removed the `-a` / `--apply` command. Patch scripts are run directly with `bash` from the repository root.
 
 - Made `codemap config` the only configuration writer; it creates the global `%USERPROFILE%/.codemap/codemap.json` file with defaults and ignores repository config files.
 - Exposed global `includePatterns` and `excludePatterns` in the generated configuration, including default exclusions for `bin` and `obj`.

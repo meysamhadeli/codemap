@@ -67,8 +67,13 @@ public sealed class CodePacker
             })
             .ToList();
 
-        var contentOutput = Render(files, options, gitDiffs, gitLogs, security.ExcludedFiles);
-        var result = new PackResult(files, contentOutput, contentOutput.Length, TokenCounter.Count(contentOutput), gitDiffs, gitLogs, security.ExcludedFiles);
+        IReadOnlyList<string> emptyDirectories = options.IncludeDirectoryStructure ? FindEmptyDirectories(root, options) : [];
+        var instruction = options.InstructionPath is null
+            ? null
+            : await File.ReadAllTextAsync(Path.GetFullPath(options.InstructionPath), cancellationToken);
+
+        var contentOutput = Render(files, options, gitDiffs, gitLogs, security.ExcludedFiles, emptyDirectories, instruction?.TrimEnd());
+        var result = new PackResult(files, contentOutput, contentOutput.Length, TokenCounter.Count(contentOutput), gitDiffs, gitLogs, security.ExcludedFiles, emptyDirectories);
         if (options.TokenBudget is { } budget && result.EstimatedTokenCount > budget)
         {
             throw new InvalidOperationException($"Packed output exceeds token budget of {budget}.");
@@ -76,6 +81,31 @@ public sealed class CodePacker
 
         return result;
     }
+
+    private static IReadOnlyList<string> FindEmptyDirectories(string root, PackOptions options)
+    {
+        var enumerationOptions = new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            IgnoreInaccessible = true,
+            AttributesToSkip = FileAttributes.System,
+            ReturnSpecialDirectories = false
+        };
+
+        return Directory.EnumerateDirectories(root, "*", enumerationOptions)
+            .Select(path => Normalize(Path.GetRelativePath(root, path)))
+            .Where(relative => IsIncluded(relative, options))
+            .Where(relative => !Directory.EnumerateFileSystemEntries(Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar))).Any())
+            .OrderBy(relative => relative, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    private static IReadOnlyList<PackedFile> TopFiles(IReadOnlyList<PackedFile> files, int count) =>
+        files
+            .OrderByDescending(file => file.TokenCount)
+            .ThenBy(file => file.RelativePath, StringComparer.Ordinal)
+            .Take(Math.Max(0, count))
+            .ToList();
 
     private static string Redact(string content, IReadOnlyList<SecurityRedaction> redactions)
     {
@@ -180,6 +210,11 @@ public sealed class CodePacker
             content = string.Join('\n', content.Split('\n').Where(line => !string.IsNullOrWhiteSpace(line)));
         }
 
+        if (options.TruncateBase64)
+        {
+            content = Base64Run.Replace(content, "[base64 data truncated]");
+        }
+
         if (options.ShowLineNumbers)
         {
             content = string.Join('\n', content.Split('\n').Select((line, index) => $"{index + 1,4}: {line}"));
@@ -188,46 +223,63 @@ public sealed class CodePacker
         return content;
     }
 
-    private static string Render(IReadOnlyList<PackedFile> files, PackOptions options, string? gitDiffs, string? gitLogs, IReadOnlyList<string> excludedFiles)
+    private static string Render(IReadOnlyList<PackedFile> files, PackOptions options, string? gitDiffs, string? gitLogs, IReadOnlyList<string> excludedFiles, IReadOnlyList<string> emptyDirectories, string? instruction)
     {
         return options.Format switch
         {
             OutputFormat.Json => JsonSerializer.Serialize(new
             {
+                header = options.HeaderText,
+                instruction,
                 summary = new
                 {
                     fileCount = files.Count,
                     characterCount = files.Sum(file => file.CharacterCount),
                     tokenCount = files.Sum(file => file.TokenCount)
                 },
+                topFiles = TopFiles(files, options.TopFileCount).Select(file => new { path = file.RelativePath, tokens = file.TokenCount }),
                 files,
+                emptyDirectories,
                 excludedFiles,
                 gitDiffs,
                 gitLogs
             }, new JsonSerializerOptions { WriteIndented = true }),
-            OutputFormat.Markdown => RenderMarkdown(files, options, gitDiffs, gitLogs),
-            OutputFormat.Plain => RenderPlain(files, options),
-            _ => RenderXml(files, options, gitDiffs, gitLogs)
+            OutputFormat.Markdown => RenderMarkdown(files, options, gitDiffs, gitLogs, emptyDirectories, instruction),
+            OutputFormat.Plain => RenderPlain(files, options, instruction),
+            _ => RenderXml(files, options, gitDiffs, gitLogs, emptyDirectories, instruction)
         };
     }
 
-    private static string RenderXml(IReadOnlyList<PackedFile> files, PackOptions options, string? gitDiffs, string? gitLogs)
+    private static string RenderXml(IReadOnlyList<PackedFile> files, PackOptions options, string? gitDiffs, string? gitLogs, IReadOnlyList<string> emptyDirectories, string? instruction)
     {
         var root = new XElement("codemap",
+            options.HeaderText is { Length: > 0 } header ? new XElement("header", header) : null,
+            instruction is null ? null : new XElement("instruction", new XCData(instruction)),
             options.IncludeFileSummary ? new XElement("file_summary",
                 new XAttribute("count", files.Count),
                 new XAttribute("characters", files.Sum(file => file.CharacterCount)),
-                new XAttribute("tokens", files.Sum(file => file.TokenCount))) : null,
-            options.IncludeDirectoryStructure ? new XElement("directory_structure", files.Select(file => new XElement("file", file.RelativePath))) : null,
+                new XAttribute("tokens", files.Sum(file => file.TokenCount)),
+                new XElement("top_files", TopFiles(files, options.TopFileCount).Select(file => new XElement("file", new XAttribute("path", file.RelativePath), new XAttribute("tokens", file.TokenCount))))) : null,
+            options.IncludeDirectoryStructure ? new XElement("directory_structure",
+                files.Select(file => new XElement("file", file.RelativePath)),
+                emptyDirectories.Select(directory => new XElement("empty_directory", directory))) : null,
             new XElement("files", files.Select(file => new XElement("file", new XAttribute("path", file.RelativePath), new XCData(file.Content)))),
             gitDiffs is null ? null : new XElement("git_diffs", new XCData(gitDiffs)),
             gitLogs is null ? null : new XElement("git_logs", new XCData(gitLogs)));
         return root.ToString(SaveOptions.None);
     }
 
-    private static string RenderMarkdown(IReadOnlyList<PackedFile> files, PackOptions options, string? gitDiffs, string? gitLogs)
+    private static string RenderMarkdown(IReadOnlyList<PackedFile> files, PackOptions options, string? gitDiffs, string? gitLogs, IReadOnlyList<string> emptyDirectories, string? instruction)
     {
         var builder = new StringBuilder("# Codemap\n\n");
+        if (options.HeaderText is { Length: > 0 } header)
+        {
+            builder.AppendLine(header).AppendLine();
+        }
+        if (instruction is not null)
+        {
+            builder.AppendLine("## Instruction").AppendLine().AppendLine(instruction).AppendLine();
+        }
         if (options.IncludeFileSummary)
         {
             builder.AppendLine("## Repository Summary");
@@ -235,11 +287,26 @@ public sealed class CodePacker
             builder.AppendLine($"- Characters: {files.Sum(file => file.CharacterCount)}");
             builder.AppendLine($"- Tokens: {files.Sum(file => file.TokenCount)}");
             builder.AppendLine();
+            builder.AppendLine("## Top Files by Tokens");
+            foreach (var file in TopFiles(files, options.TopFileCount))
+            {
+                builder.AppendLine($"- `{file.RelativePath}` ({file.TokenCount} tokens)");
+            }
+            builder.AppendLine();
         }
         if (options.IncludeDirectoryStructure)
         {
             builder.AppendLine("## Files");
             builder.AppendLine(string.Join('\n', files.Select(file => $"- `{file.RelativePath}` ({file.TokenCount} tokens)")));
+            if (emptyDirectories.Count > 0)
+            {
+                builder.AppendLine();
+                builder.AppendLine("## Empty Directories");
+                foreach (var directory in emptyDirectories)
+                {
+                    builder.AppendLine($"- `{directory}/`");
+                }
+            }
         }
         foreach (var file in files)
         {
@@ -250,9 +317,18 @@ public sealed class CodePacker
         return builder.ToString();
     }
 
-    private static string RenderPlain(IReadOnlyList<PackedFile> files, PackOptions options)
+    private static string RenderPlain(IReadOnlyList<PackedFile> files, PackOptions options, string? instruction)
     {
         var builder = new StringBuilder();
+        if (options.HeaderText is { Length: > 0 } header)
+        {
+            builder.AppendLine(header).AppendLine();
+        }
+        if (instruction is not null)
+        {
+            builder.AppendLine("===== instruction =====");
+            builder.AppendLine(instruction).AppendLine();
+        }
         foreach (var file in files)
         {
             builder.AppendLine($"===== {file.RelativePath} =====");
@@ -285,4 +361,7 @@ public sealed class CodePacker
     };
 
     private static string Normalize(string path) => path.Replace('\\', '/');
+
+    // Long runs of base64-like characters (at least one digit or '+', '/' or '=' padding).
+    private static readonly Regex Base64Run = new(@"(?<![A-Za-z0-9+/])(?=[A-Za-z0-9+/]*[0-9+/])[A-Za-z0-9+/]{200,}={0,2}", RegexOptions.CultureInvariant);
 }

@@ -30,12 +30,16 @@ Running `codemap` without options scans the current directory and copies the gen
 > [!TIP]
 > **Quick Start**
 > - **Include selected paths:** `codemap -i "src,tests" -e "**/bin/**,**/obj/**"`
-> - **Generate patch context:** `codemap -p`
-> - **Preview and apply a patch:** `codemap -a changes.patch`
+> - **Generate patch context:** set `"usePatch": true` in the global config, then run `codemap`
 
 The usual AI-assisted workflow is:
 
-![Codemap AI-assisted workflow](docs/codemap-workflow.png)
+![Codemap AI-assisted workflow](docs/codemap-workflow.svg)
+
+1. Pack the repository in patch mode with `codemap`.
+2. Send the generated context to an AI provider and ask for one bash script.
+3. Save the response as `changes.sh` in the repository root.
+4. Review the script, then run `bash changes.sh`.
 
 Codemap produces context. It does not execute AI output, run Skill instructions, or silently modify repository files.
 
@@ -48,7 +52,7 @@ Codemap produces context. It does not execute AI output, run Skill instructions,
 | 🚫 | Ignore rules | Respects `.gitignore`, `.ignore`, and built-in generated-directory exclusions. |
 | 📝 | Output formats | Renders Markdown, XML, JSON, or plain text. |
 | 📤 | Output destinations | Writes to a file, stdout, or the system clipboard. |
-| 🩹 | Patch workflow | Generates patch instructions and safely previews, validates, and applies Git diffs. |
+| 🩹 | Patch workflow | Generates patch instructions for a bash script. |
 | 🧠 | Skill loading | Adds named or explicit project and user Skills as read-only context. |
 | 🛡️ | Security scanning | Optionally uses DevSkim to redact every detected security finding as `***`. |
 | 🔢 | Token accounting | Reports per-file and total `cl100k_base` token counts. |
@@ -56,7 +60,9 @@ Codemap produces context. It does not execute AI output, run Skill instructions,
 | 🌐 | Remote repositories | Clones and packs a Git repository or selected branch. |
 | ⚙️ | Configuration | Loads one global configuration file, with CLI overrides. |
 | 👀 | Watch mode | Reports local source changes so output can be refreshed. |
-| 🌳 | Repository context | Adds file summaries and directory structure to supported formats. |
+| 🌳 | Repository context | Adds file summaries, top files by tokens, empty directories, and directory structure to supported formats. |
+| 📄 | Instructions and headers | Prepends a custom instruction file and header text to the output. |
+| 🤖 | MCP server | Runs codemap as a Model Context Protocol server over stdio. |
 | 🧹 | Content transformations | Removes comments or empty lines and adds line numbers. |
 
 ## How to Run
@@ -115,31 +121,23 @@ codemap also reads `.gitignore` and `.ignore` automatically.
 
 The same selection can use short aliases: `codemap -i "src/**/*.cs" -e "**/bin/**,**/obj/**" -f markdown -o source-context.md`.
 
-### 🩹 Patch and Apply
+### 🩹 Patch
 
-Generate repository context with patch-generation instructions. Patch mode prints to stdout automatically:
-
-```bash
-codemap -p
-```
-
-Send that context to an AI provider and ask it to return one standard unified Git diff. Create a file with any name ending in `.patch`, such as `changes.patch` or `bug-fix.patch`, in the repository root and paste the AI response into it. `codemap -p` only creates context; it does not create the patch file. Do not execute AI output as a shell script.
-
-Review and apply the diff from the repository root:
+Generate repository context with patch-generation instructions. Patch mode is enabled by `"usePatch": true` in the global configuration; then run `codemap` and it prints to stdout:
 
 ```bash
-codemap -a changes.patch
+codemap
 ```
 
-The command:
+Send that context to an AI provider and ask it to return one bash script. Save the AI response as a `.sh` file, such as `changes.sh`, in the repository root. The script writes each changed file in full with a quoted heredoc and removes deleted files. `codemap` only creates context in patch mode; it does not create the script.
 
-1. Prints the complete diff preview.
-2. Validates it with `git apply --check`.
-3. Lists each changed repository-relative file.
-4. Requests approval for every file.
-5. Applies the diff with `git apply` only after all approvals.
+Review the script, then run it from the repository root:
 
-Git is required for patch application. Rejecting any file cancels the operation without applying changes.
+```bash
+bash changes.sh
+```
+
+Bash is required (Git Bash or WSL on Windows). `usePatch` is `false` by default.
 
 ### 🧠 Skills
 
@@ -155,6 +153,7 @@ Named Skills are searched in this order:
 2. `.agent/skills/<name>/SKILL.md`
 3. `.claude/skills/<name>/SKILL.md`
 4. The same directories under the current user's home directory.
+5. `~/.codemap/skills/<name>/SKILL.md`
 
 Load one exact Skill file when a deterministic path is preferred:
 
@@ -238,6 +237,7 @@ codemap stdout [options]
 codemap clipboard [options]
 codemap --stdout [options]
 codemap --clipboard [options]
+codemap mcp
 ```
 
 Show the built-in command reference at any time:
@@ -259,8 +259,6 @@ codemap --help
 | `--no-copy-to-clipboard` | - | flag | Disable configured automatic clipboard copying for this run. |
 | `--max-file-size` | `-m` | bytes | Skip files larger than this size before reading them. |
 | `--token-budget` | `-t` | count | Fail if the final rendered output exceeds this token count. |
-| `--apply` | `-a` | patch file | Preview, validate, request approval for, and apply a unified Git diff. |
-| `--patch` | `-p` | flag | Add Git patch-generation instructions to the output. |
 | `--skills` | `-s` | comma-separated names or paths | Load named or explicit Skills. Repeat to load multiple values. |
 | `--watch` | `-w` | flag | Watch a directory and report changes. |
 | `--version` | `-v` | flag | Show the tool version. |
@@ -285,6 +283,10 @@ codemap --help
 | `--no-include-logs` | - | flag | Disable Git commit output. |
 | `--include-logs-count` | - | count | Number of commits to include. Defaults to 20. |
 | `--split-output` | - | bytes | Split output into numbered files when the rendered content exceeds this size. |
+| `--instruction` | - | path | Prepend a custom instruction file to the output. Saved as `instructionPath`. |
+| `--header-text` | - | text | Add header text at the top of the output. Saved as `headerText`. |
+| `--truncate-base64` | - | flag | Replace long base64 runs with `[base64 data truncated]`. Saved as `truncateBase64`. |
+| `--no-truncate-base64` | - | flag | Keep base64 runs unchanged for this run. |
 
 Boolean options can be enabled or disabled explicitly. For example, `--security-check` enables scanning and `--no-security-check` disables it, overriding the configuration file for that run.
 
@@ -297,7 +299,7 @@ Boolean options can be enabled or disabled explicitly. For example, `--security-
 | JSON | Programmatic processing | `--format json` |
 | XML | Consumers that prefer tagged structure | `--format xml` |
 
-`--patch` preserves the selected output format while adding instructions for generating a standard unified Git diff. `stdout` and `clipboard` are output destinations; they are not formats.
+Patch mode (`"usePatch": true`) preserves the selected output format while adding instructions for generating a bash patch script. `stdout` and `clipboard` are output destinations; they are not formats.
 
 ## Configuration
 
@@ -382,7 +384,10 @@ Valid values are `file`, `stdout`, and `clipboard`. Explicit `--stdout`, `--clip
 	"includeGitDiffs": false,
 	"includeGitLogs": true,
 	"gitLogCount": 10,
-	"splitOutputBytes": 200000
+	"splitOutputBytes": 200000,
+	"instructionPath": null,
+	"headerText": null,
+	"truncateBase64": false
 }
 ```
 
@@ -400,7 +405,27 @@ Use `.ignore` to keep repository-specific files out of generated context, such a
 
 Token counts help estimate how much context an AI tool will receive. codemap reports per-file and final-output counts using the GPT-4-compatible `cl100k_base` encoding; use `--token-budget` to reject oversized output, `--max-file-size` to skip large files, or `--split-output` to create smaller parts.
 
-### 🔄 Workflow
+### � Instructions and Headers
+
+Use `--instruction <path>` to prepend a custom instruction file and `--header-text <text>` to add a header at the top of the output. Both values can be saved with `codemap config`. Instructions are added to Markdown, XML, JSON, and plain output.
+
+Use `--truncate-base64` to replace long base64 runs with `[base64 data truncated]` and keep the rest of the file unchanged.
+
+### 🌳 Summaries
+
+Markdown, XML, and JSON output list the top files by token count and any empty directories that pass the include and exclude rules.
+
+### 🤖 MCP Server
+
+Run codemap as a Model Context Protocol server over stdio so MCP clients can request packed context:
+
+```bash
+codemap mcp
+```
+
+The server exposes one tool, `pack_codebase`. It accepts `directory`, `include`, `exclude`, `format`, `removeComments`, `removeEmptyLines`, `truncateBase64`, `instructionPath`, and `headerText`, returns the packed content as text, and does not write files.
+
+### �🔄 Workflow
 
 Use `--remote` when the repository is not available locally; codemap clones it into a temporary directory and packs the selected branch. For repository history, `--include-diffs` adds current changes and `--include-logs` adds recent commits. `--watch` monitors a local source tree and reports changes so you can run codemap again.
 

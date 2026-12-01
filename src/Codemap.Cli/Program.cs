@@ -9,7 +9,7 @@ const string PackConfigurationTemplate = """
 	"outputPath": "codemap-output.md",
 	"format": "markdown",
 	"outputMode": "clipboard",
-	"copyToClipboard": false,
+	"copyToClipboard": true,
 	"includePatterns": ["**/*"],
 	"excludePatterns": ["bin", "obj"],
 	"includeFileSummary": true,
@@ -23,9 +23,15 @@ const string PackConfigurationTemplate = """
 	"includeGitDiffs": false,
 	"includeGitLogs": false,
 	"gitLogCount": 20,
-	"splitOutputBytes": null
+	"splitOutputBytes": null,
+	"usePatch": false,
+	"instructionPath": null,
+	"headerText": null,
+	"truncateBase64": false
 }
 """;
+
+await EnsureUserConfigAsync(GetUserConfigPath());
 
 var arguments = args.ToList();
 if (arguments.Count >= 1
@@ -37,14 +43,12 @@ if (arguments.Count >= 1
 	return 0;
 }
 
-var applyPatchPath = GetOption(arguments, "--apply", "-a");
-if (applyPatchPath is not null)
+if (arguments.Count >= 1
+	&& arguments[0].Equals("mcp", StringComparison.OrdinalIgnoreCase))
 {
-	var applyRoot = Directory.GetCurrentDirectory();
-	return await PatchApplier.ApplyAsync(
-		applyPatchPath,
-		applyRoot,
-		CancellationToken.None);
+	Console.InputEncoding = System.Text.Encoding.UTF8;
+	Console.OutputEncoding = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+	return await McpServer.RunAsync(Console.In, Console.Out, CancellationToken.None);
 }
 
 var outputCommand = arguments.FirstOrDefault() switch
@@ -56,7 +60,7 @@ var outputCommand = arguments.FirstOrDefault() switch
 	_ when HasFlag(arguments, "--clipboard") => "clipboard",
 	_ => "file"
 };
-if (outputCommand is not "file")
+if (arguments.FirstOrDefault() is "stdout" or "clipboard")
 {
 	arguments.RemoveAt(0);
 }
@@ -79,13 +83,9 @@ if (HasFlag(arguments, "--help", "-h"))
 }
 
 var root = Directory.GetCurrentDirectory();
-var patchMode = HasFlag(arguments, "--patch", "-p");
+var patchMode = false;
 var outputModeOption = GetOption(arguments, "--output-mode");
 var outputMode = ParseOutputMode(outputModeOption);
-var patchDefaultsToStdout = patchMode
-	&& outputCommand is "file"
-	&& outputModeOption is null
-	&& !HasFlag(arguments, "--stdout", "--clipboard");
 var skillSpecifications = GetOptions(arguments, "--skills", "-s");
 var remote = GetOption(arguments, "--remote", "-r");
 var configPath = GetUserConfigPath();
@@ -95,7 +95,7 @@ var exclude = GetOption(arguments, "--exclude", "-e");
 var options = new PackOptions
 {
 	RootDirectory = root,
-	OutputPath = patchMode ? "codemap-patch-context.md" : "codemap-output.md",
+	OutputPath = "codemap-output.md",
 	OutputMode = outputMode,
 	IncludePatterns = ["**/*"],
 	IncludeFileSummary = true,
@@ -110,7 +110,10 @@ var options = new PackOptions
 	IncludeGitLogs = arguments.Contains("--include-logs"),
 	GitLogCount = GetIntOption(arguments, "--include-logs-count") ?? 20,
 	SplitOutputBytes = GetIntOption(arguments, "--split-output"),
-	Format = ParseFormat(GetOption(arguments, "--format", "-f"))
+	Format = ParseFormat(GetOption(arguments, "--format", "-f")),
+	InstructionPath = GetOption(arguments, "--instruction"),
+	HeaderText = GetOption(arguments, "--header-text"),
+	TruncateBase64 = arguments.Contains("--truncate-base64")
 };
 
 try
@@ -129,7 +132,8 @@ try
 	{
 		options = (await PackConfiguration.LoadAsync(configPath)).ApplyTo(options);
 	}
-	if (patchDefaultsToStdout)
+	patchMode = options.UsePatch;
+	if (patchMode && outputCommand is "file" && outputModeOption is null && !HasFlag(arguments, "--stdout", "--clipboard"))
 	{
 		options = options with { OutputMode = OutputMode.Stdout };
 	}
@@ -153,6 +157,9 @@ try
 		,IncludeGitDiffs = ResolveBool(arguments, options.IncludeGitDiffs, "--include-diffs", "--no-include-diffs")
 		,IncludeGitLogs = ResolveBool(arguments, options.IncludeGitLogs, "--include-logs", "--no-include-logs")
 		,SplitOutputBytes = GetIntOption(arguments, "--split-output") ?? options.SplitOutputBytes
+		,InstructionPath = GetOption(arguments, "--instruction") ?? options.InstructionPath
+		,HeaderText = GetOption(arguments, "--header-text") ?? options.HeaderText
+		,TruncateBase64 = ResolveBool(arguments, options.TruncateBase64, "--truncate-base64", "--no-truncate-base64")
 	};
 	if (outputCommand is "file")
 	{
@@ -231,6 +238,24 @@ static bool HasFlag(IReadOnlyList<string> arguments, params string[] names) =>
 static bool ResolveBool(IReadOnlyList<string> arguments, bool configuredValue, string enableName, string disableName) =>
 	HasFlag(arguments, disableName) ? false : HasFlag(arguments, enableName) || configuredValue;
 
+static async Task EnsureUserConfigAsync(string path)
+{
+	if (File.Exists(path))
+	{
+		return;
+	}
+
+	try
+	{
+		Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+		await File.WriteAllTextAsync(path, PackConfigurationTemplate);
+	}
+	catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+	{
+		Console.Error.WriteLine($"codemap: could not create default configuration at {path}: {exception.Message}");
+	}
+}
+
 static async Task SaveConfigurationAsync(string path, IReadOnlyList<string> arguments)
 {
 	var fullPath = Path.GetFullPath(path);
@@ -259,6 +284,9 @@ static async Task SaveConfigurationAsync(string path, IReadOnlyList<string> argu
 	SetConfigBool(configuration, "enableSecurityCheck", arguments, "--security-check", "--enableSecurityCheck");
 	SetConfigBool(configuration, "includeGitDiffs", arguments, "--include-diffs", "--includeGitDiffs");
 	SetConfigBool(configuration, "includeGitLogs", arguments, "--include-logs", "--includeGitLogs");
+	SetConfigBool(configuration, "truncateBase64", arguments, "--truncate-base64", "--truncateBase64");
+	SetString(configuration, "instructionPath", GetOption(arguments, "--instruction"));
+	SetString(configuration, "headerText", GetOption(arguments, "--header-text"));
 	SetNumber(configuration, "tokenBudget", GetOption(arguments, "--token-budget", "-t"));
 	SetNumber(configuration, "maxFileSizeBytes", GetOption(arguments, "--max-file-size", "-m"));
 	SetNumber(configuration, "gitLogCount", GetOption(arguments, "--include-logs-count"));
@@ -379,6 +407,7 @@ static void PrintHelp()
 	Console.WriteLine("  codemap stdout [options]       Print packed content to stdout");
 	Console.WriteLine("  codemap clipboard [options]    Copy packed content to clipboard");
 	Console.WriteLine("  codemap config [options]       Save global options for future commands");
+	Console.WriteLine("  codemap mcp                   Run as a Model Context Protocol server over stdio");
 	Console.WriteLine();
 	Console.WriteLine("Source:");
 	Console.WriteLine("  -r, --remote <url|owner/repo> Clone a remote Git repository");
@@ -397,14 +426,14 @@ static void PrintHelp()
 	Console.WriteLine("  --output-mode <file|stdout|clipboard>  Default output destination");
 	Console.WriteLine("  --copy-to-clipboard           Also copy file or stdout output to clipboard");
 	Console.WriteLine("  --no-copy-to-clipboard        Override config and disable automatic copying");
-	Console.WriteLine("  -a, --apply <patch-file>      Preview, approve, and apply a Git diff");
 	Console.WriteLine("  --no-summary                  Omit summary metadata");
 	Console.WriteLine("  --summary                     Include summary metadata");
 	Console.WriteLine("  --no-tree                     Omit directory structure");
 	Console.WriteLine("  --tree                        Include directory structure");
 	Console.WriteLine("  --split-output <bytes>        Split large output into numbered files");
-	Console.WriteLine("  -p, --patch                   Add patch-generation instructions in selected format");
 	Console.WriteLine("  -s, --skills <names|paths>     Load named or explicit Skills; comma-separated");
+	Console.WriteLine("  --instruction <path>          Prepend a custom instruction file to the output");
+	Console.WriteLine("  --header-text <text>          Add header text at the top of the output");
 	Console.WriteLine();
 	Console.WriteLine("Transformations and limits:");
 	Console.WriteLine("  --security-check              Exclude files with DevSkim findings");
@@ -416,6 +445,8 @@ static void PrintHelp()
 	Console.WriteLine("  --line-numbers                Add line numbers");
 	Console.WriteLine("  --no-line-numbers             Disable line numbers");
 	Console.WriteLine("  -t, --token-budget <count>    Fail when rendered output exceeds count");
+	Console.WriteLine("  --truncate-base64             Replace long base64 runs with a placeholder");
+	Console.WriteLine("  --no-truncate-base64          Keep base64 runs");
 	Console.WriteLine();
 	Console.WriteLine("Git and workflow:");
 	Console.WriteLine("  --include-diffs               Include git diff");

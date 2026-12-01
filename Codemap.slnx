@@ -1,4 +1,5 @@
 <Solution>
+  <Folder Name="/sample/" />
   <Folder Name="/src/">
     <Project Path="src/Codemap.Cli/Codemap.Cli.csproj" />
     <Project Path="src/Codemap.Core/Codemap.Core.csproj" />
