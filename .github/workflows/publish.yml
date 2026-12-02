@@ -1,70 +1,124 @@
+# Publishing is driven by the GitHub release, which Release Drafter prepares from merged
+# pull requests. Publishing the draft is the only step a maintainer has to take: this
+# workflow reads the tag, stamps the tool package with that version and pushes to nuget.org.
+
 name: Publish NuGet package
 
 on:
-  push:
-    tags:
-      - 'v*.*.*'
   release:
     types:
       - published
   workflow_dispatch:
     inputs:
       version:
-        description: Package version to publish, for example 1.0.1
+        description: Package version to publish, for example 1.0.5 or 1.1.0-beta.1
         required: true
         type: string
 
 permissions:
   contents: read
 
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
 jobs:
   publish:
+    name: Pack and push to nuget.org
     runs-on: ubuntu-latest
+
     steps:
-      - name: Check out repository
+      - name: Check out release source
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'release' && github.event.release.tag_name || github.ref }}
 
       - name: Set up .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 10.x
+          dotnet-version: 10.0.x
+
+      - name: Validate release version and NuGet API key
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.event.release.tag_name }}
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: |
+          package_version="${RELEASE_TAG#v}"
+          if [[ ! "$package_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Release tag '$RELEASE_TAG' is not a supported NuGet version tag."
+            exit 1
+          fi
+          if [[ -z "$NUGET_API_KEY" ]]; then
+            echo "::error::Add NUGET_API_KEY as a repository Actions secret."
+            exit 1
+          fi
+          echo "PACKAGE_VERSION=$package_version" >> "$GITHUB_ENV"
 
       - name: Restore
         run: dotnet restore Codemap.slnx
 
-      - name: Determine package version
-        shell: bash
-        run: |
-          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
-            version="${{ inputs.version }}"
-          elif [[ "$GITHUB_EVENT_NAME" == "release" ]]; then
-            version="${{ github.event.release.tag_name }}"
-            version="${version#v}"
-          else
-            version="${GITHUB_REF_NAME#v}"
-          fi
-          echo "PACKAGE_VERSION=$version" >> "$GITHUB_ENV"
+      - name: Build release
+        run: dotnet build Codemap.slnx --no-restore --configuration Release -warnaserror -p:Version="$PACKAGE_VERSION"
 
-      - name: Build
-        run: dotnet build Codemap.slnx --no-restore --configuration Release -p:Version="$PACKAGE_VERSION"
-
-      - name: Test
+      - name: Test release
         run: dotnet test --solution Codemap.slnx --no-build --configuration Release
 
       - name: Pack CLI tool
         shell: bash
         run: |
-          rm -rf ./artifacts/packages
-          mkdir -p ./artifacts/packages
+          rm -rf artifacts/packages
+          mkdir -p artifacts/packages
           dotnet pack src/Codemap.Cli/Codemap.Cli.csproj \
+            --no-restore \
             --no-build \
             --configuration Release \
-            --output ./artifacts/packages \
+            --output artifacts/packages \
+            -p:Version="$PACKAGE_VERSION" \
             -p:PackageVersion="$PACKAGE_VERSION"
 
-          package="./artifacts/packages/Codemap.Cli.${PACKAGE_VERSION}.nupkg"
+          package="artifacts/packages/Codemap.Cli.${PACKAGE_VERSION}.nupkg"
           test -f "$package"
-          echo "PACKAGE_PATH=$package" >> "$GITHUB_ENV"
 
-      - name: Publish package
-        run: dotnet nuget push "$PACKAGE_PATH" --api-key "${{ secrets.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate
+      - name: Verify the tool package installs
+        shell: bash
+        run: |
+          dotnet tool install Codemap.Cli \
+            --tool-path ./tool-verify \
+            --add-source ./artifacts/packages \
+            --version "$PACKAGE_VERSION"
+          ./tool-verify/codemap --version
+          ./tool-verify/codemap --help
+
+      - name: Push packages to NuGet.org
+        shell: bash
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: |
+          shopt -s nullglob
+          packages=(artifacts/packages/*.nupkg)
+          if [[ ${#packages[@]} -eq 0 ]]; then
+            echo "::error::No NuGet packages were produced."
+            exit 1
+          fi
+          failed=0
+          for package in "${packages[@]}"; do
+            if ! dotnet nuget push "$package" \
+              --api-key "$NUGET_API_KEY" \
+              --source https://api.nuget.org/v3/index.json \
+              --skip-duplicate; then
+              echo "::warning::Failed to push $(basename "$package")."
+              failed=1
+            fi
+          done
+          if [[ "$failed" -ne 0 ]]; then
+            echo "::error::One or more packages failed to push."
+            exit 1
+          fi
+
+      - name: Upload packages as a workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nuget-packages-${{ env.PACKAGE_VERSION }}
+          path: artifacts/packages
+          if-no-files-found: error
