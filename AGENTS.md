@@ -73,6 +73,8 @@ GitHub Actions workflows build and test `Codemap.slnx` on pull requests and push
 
 User-facing usage is documented in `README.md`; pipeline boundaries are documented in `docs/how-it-works.md`. The documentation site lives in `docs-site/` (Nextra) and is deployed to GitHub Pages by `.github/workflows/docs.yml`.
 
+Whenever a code change alters CLI options, configuration keys, defaults, or behavior, update `README.md` and the matching `docs-site/pages/*.mdx` page in the same change. Keep the configuration sample in `README.md` and `docs-site/pages/configuration.mdx` aligned with `PackConfiguration` and the first-run template in `src/Codemap.Cli/Program.cs`.
+
 ## Common Pitfalls
 
 - Keep C# namespaces aligned with feature-oriented boundaries rather than external project layouts.

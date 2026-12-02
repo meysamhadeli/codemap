@@ -372,6 +372,8 @@ Valid values are `file`, `stdout`, and `clipboard`. Explicit `--stdout`, `--clip
 ```json
 {
 	"outputPath": "artifacts/repository.md",
+	"includePatterns": ["src", "tests"],
+	"excludePatterns": ["**/bin/**", "**/obj/**"],
 	"format": "Markdown",
 	"outputMode": "clipboard",
 	"copyToClipboard": true,
@@ -387,6 +389,7 @@ Valid values are `file`, `stdout`, and `clipboard`. Explicit `--stdout`, `--clip
 	"includeGitLogs": true,
 	"gitLogCount": 10,
 	"splitOutputBytes": 200000,
+	"usePatch": false,
 	"instructionPath": null,
 	"headerText": null,
 	"truncateBase64": false
