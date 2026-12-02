@@ -66,7 +66,7 @@ public sealed class CodemapFeatureTests
         var markdown = await new CodePacker().PackAsync(new PackOptions { RootDirectory = fixture.Path });
         var xml = await new CodePacker().PackAsync(new PackOptions { RootDirectory = fixture.Path, Format = OutputFormat.Xml });
 
-        markdown.EmptyDirectories.ShouldContain("empty");
+        markdown.EmptyDirectories!.ShouldContain("empty");
         markdown.Content.ShouldContain("- `empty/`");
         xml.Content.ShouldContain("<empty_directory>empty</empty_directory>");
     }
@@ -84,7 +84,7 @@ public sealed class CodemapFeatureTests
             IncludePatterns = ["**/*.cs"]
         });
 
-        result.EmptyDirectories.ShouldNotContain("docs");
+        result.EmptyDirectories!.ShouldNotContain("docs");
     }
 
     [Fact]

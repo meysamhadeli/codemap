@@ -134,8 +134,8 @@ public sealed class ExtendedFeatureTests
             GitLogCount = 1
         });
 
-        result.GitDiffs.ShouldContain("Changed");
-        result.GitLogs.ShouldContain("initial");
+        result.GitDiffs!.ShouldContain("Changed");
+        result.GitLogs!.ShouldContain("initial");
         result.Content.ShouldContain("<git_diffs>");
         result.Content.ShouldContain("<git_logs>");
     }
